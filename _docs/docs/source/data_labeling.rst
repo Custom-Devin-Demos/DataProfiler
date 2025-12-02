@@ -163,7 +163,9 @@ The following illustrates how to change the labels:
     #       Currently, the DataLabeler cannot take in Tabular data, but requires 
     #       data to be ingested with two columns [X, y] where X is the samples and 
     #       y is the labels.
-    model_results = data_labeler.fit(x=data['samples'], y=data['labels'], 
+    # Access the underlying dataframe from the Data object using the .data property
+    data_frame = data.data
+    model_results = data_labeler.fit(x=data_frame['samples'], y=data_frame['labels'], 
                                      validation_split=0.2, epochs=2, labels=labels)
 
     # final_results, final_confidences are a list of results for each epoch
@@ -199,13 +201,46 @@ The following illustrates how to extend the labels:
     #       Currently, the DataLabeler cannot take in Tabular data, but requires 
     #       data to be ingested with two columns [X, y] where X is the samples and 
     #       y is the labels.
-    model_results = data_labeler.fit(x=data['samples'], y=data['labels'], 
+    # Access the underlying dataframe from the Data object using the .data property
+    data_frame = data.data
+    model_results = data_labeler.fit(x=data_frame['samples'], y=data_frame['labels'], 
                                      validation_split=0.2, epochs=2)
 
     # final_results, final_confidences are a list of results for each epoch
     epoch_id = 0
     final_results = model_results[epoch_id]["pred"]
     final_confidences = model_results[epoch_id]["conf"]
+
+The following illustrates how to perform transfer learning while preserving the 
+existing label mapping. This is useful when you want to fine-tune the model on 
+new data without changing the labels:
+
+.. code-block:: python
+
+    import dataprofiler as dp
+
+    data = dp.Data("your_file.csv")  # contains data with existing labels
+
+    # load default structured Data Labeler w/ trainable set to True
+    labeler = dp.DataLabeler(labeler_type='structured', trainable=True)
+
+    # Access the underlying dataframe from the Data object
+    data_frame = data.data
+
+    # Perform transfer learning with correct parameters:
+    # - labels=None: Preserves existing label mapping, avoids validation errors
+    # - reset_weights=False: Keeps pre-trained weights for transfer learning
+    model_results = labeler.fit(
+        x=data_frame['samples'], 
+        y=data_frame['labels'],
+        validation_split=0.2, 
+        epochs=10,
+        labels=None,         # Keep existing labels to avoid default_label errors
+        reset_weights=False  # Use transfer learning (preserve weights)
+    )
+
+    # Use the updated model for predictions
+    predictions = labeler.predict(data_frame['new_samples'])
 
 
 Changing pipeline parameters:
@@ -362,4 +397,4 @@ need an override.
    user can override this function to assist in saving the processor and its 
    parameters
 #. `load_from_disk` (optional): if a parameter(s) is not JSON serializable, a 
-   user can override this function to assist in loading the processor 
+   user can override this function to assist in loading the processor      

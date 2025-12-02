@@ -441,6 +441,118 @@ class TestStructuredDataLabeler(unittest.TestCase):
 
         profile1.update_profile(data)
 
+    def test_transfer_learning_with_data_objects(self):
+        """Test transfer learning with proper Data object usage"""
+        # Create test data using pandas DataFrame
+        data = pd.DataFrame(
+            [
+                "123 Fake st",
+                "1/1/2021",
+                "blah",
+                "333-44-2341",
+                "foobar@gmail.com",
+                "John Doe",
+                "123-4567",
+            ]
+        )
+        labels = pd.DataFrame(
+            [
+                "ADDRESS",
+                "DATETIME",
+                "UNKNOWN",
+                "SSN",
+                "EMAIL_ADDRESS",
+                "PERSON",
+                "PHONE_NUMBER",
+            ]
+        )
+
+        # Create Data objects
+        data_obj = dp.Data(data=data, data_type="csv")
+        label_obj = dp.Data(data=labels, data_type="csv")
+
+        # Access the underlying dataframe using .data property
+        data_frame = data_obj.data
+        label_frame = label_obj.data
+
+        # Create trainable labeler
+        labeler = dp.DataLabeler(labeler_type="structured", trainable=True)
+
+        # Test transfer learning with correct parameters:
+        # - labels=None: Preserves existing label mapping
+        # - reset_weights=False: Uses transfer learning (preserves weights)
+        results = labeler.fit(
+            x=data_frame[0],
+            y=label_frame[0],
+            validation_split=0.2,
+            epochs=1,
+            labels=None,
+            reset_weights=False,
+        )
+
+        # Verify results
+        self.assertIsNotNone(results)
+        self.assertEqual(len(results), 1)  # 1 epoch
+        self.assertEqual(len(results[0]), 3)  # history, f1, f1_report
+
+    def test_transfer_learning_memory_optimization(self):
+        """Test transfer learning with memory constraints using smaller batch size"""
+        # Create test data
+        num_repeat_data = 20
+        test_data = np.array(
+            [["123 Fake St.", "1/2/2020", "nice."], ["4/3/22", "abc", "333-44-2341"]]
+            * num_repeat_data
+        ).reshape((-1,))
+        test_labels = np.array(
+            [["ADDRESS", "DATETIME", "UNKNOWN"], ["DATETIME", "UNKNOWN", "SSN"]]
+            * num_repeat_data
+        ).reshape((-1,))
+
+        # Create trainable labeler
+        labeler = dp.DataLabeler(labeler_type="structured", trainable=True)
+
+        # Use smaller batch size for memory optimization
+        results = labeler.fit(
+            x=test_data,
+            y=test_labels,
+            validation_split=0.1,
+            epochs=1,
+            batch_size=16,  # Smaller batch size for memory optimization
+            labels=None,
+            reset_weights=False,
+        )
+
+        # Verify results
+        self.assertIsNotNone(results)
+        self.assertEqual(len(results), 1)  # 1 epoch
+        self.assertIsInstance(results[0][0], dict)  # history
+
+    def test_transfer_learning_preserves_label_mapping(self):
+        """Test that transfer learning with labels=None preserves existing label mapping"""
+        # Create trainable labeler
+        labeler = dp.DataLabeler(labeler_type="structured", trainable=True)
+
+        # Store original label mapping
+        original_label_mapping = labeler.label_mapping.copy()
+
+        # Create test data with existing labels
+        test_data = np.array(["123 Fake St.", "1/2/2020", "333-44-2341"])
+        test_labels = np.array(["ADDRESS", "DATETIME", "SSN"])
+
+        # Fit with labels=None to preserve existing mapping
+        results = labeler.fit(
+            x=test_data,
+            y=test_labels,
+            validation_split=0.0,
+            epochs=1,
+            labels=None,
+            reset_weights=False,
+        )
+
+        # Verify label mapping is preserved
+        self.assertDictEqual(original_label_mapping, labeler.label_mapping)
+        self.assertIsNotNone(results)
+
 
 if __name__ == "__main__":
     unittest.main()
