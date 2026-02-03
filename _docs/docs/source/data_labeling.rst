@@ -163,7 +163,8 @@ The following illustrates how to change the labels:
     #       Currently, the DataLabeler cannot take in Tabular data, but requires 
     #       data to be ingested with two columns [X, y] where X is the samples and 
     #       y is the labels.
-    model_results = data_labeler.fit(x=data['samples'], y=data['labels'], 
+    data_frame = data.data  # Access the underlying DataFrame via .data property
+    model_results = data_labeler.fit(x=data_frame['samples'], y=data_frame['labels'], 
                                      validation_split=0.2, epochs=2, labels=labels)
 
     # final_results, final_confidences are a list of results for each epoch
@@ -199,7 +200,8 @@ The following illustrates how to extend the labels:
     #       Currently, the DataLabeler cannot take in Tabular data, but requires 
     #       data to be ingested with two columns [X, y] where X is the samples and 
     #       y is the labels.
-    model_results = data_labeler.fit(x=data['samples'], y=data['labels'], 
+    data_frame = data.data  # Access the underlying DataFrame via .data property
+    model_results = data_labeler.fit(x=data_frame['samples'], y=data_frame['labels'], 
                                      validation_split=0.2, epochs=2)
 
     # final_results, final_confidences are a list of results for each epoch
@@ -226,6 +228,65 @@ Changing pipeline parameters:
         'model':         {'param2': 'value2'},
         'postprocessor': {'param3': 'value3'}
     })
+
+
+Transfer Learning Best Practices
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When performing transfer learning with a pre-trained data labeler, there are 
+important considerations to ensure successful training. The following example 
+demonstrates the recommended approach:
+
+.. code-block:: python
+
+    import dataprofiler as dp
+
+    # Step 1: Load your training data
+    # The Data object wraps the underlying DataFrame
+    data = dp.Data("your_training_data.csv")
+    
+    # Step 2: Access the underlying DataFrame via the .data property
+    # IMPORTANT: BaseData objects don't support direct subscript access.
+    # You must use the .data property to access the DataFrame.
+    data_frame = data.data
+    
+    # Step 3: Load a pre-trained labeler with trainable=True
+    labeler = dp.DataLabeler(labeler_type="structured", trainable=True)
+    
+    # Step 4: Perform transfer learning
+    # Key parameters for transfer learning:
+    # - labels=None: Preserves the existing label mapping. This prevents
+    #   validation errors related to default_label requirements.
+    # - reset_weights=False: Keeps the pre-trained weights, enabling true
+    #   transfer learning rather than training from scratch.
+    model_results = labeler.fit(
+        x=data_frame['samples'], 
+        y=data_frame['labels'],
+        validation_split=0.2,
+        epochs=10,
+        labels=None,         # Keep existing labels - critical for transfer learning
+        reset_weights=False  # Use transfer learning instead of training from scratch
+    )
+    
+    # Access results for each epoch
+    for epoch_id, epoch_result in enumerate(model_results):
+        print(f"Epoch {epoch_id}: F1 Score = {epoch_result['f1']}")
+
+**Important Notes:**
+
+* **Using labels=None**: When you want to fine-tune the model on your data 
+  without changing the label set, pass ``labels=None``. This preserves the 
+  existing label mapping and avoids validation errors that can occur when the 
+  ``default_label`` (typically 'UNKNOWN') is not included in a custom label list.
+
+* **Using reset_weights=False**: This is the key to transfer learning. When 
+  ``reset_weights=False`` (the default), the model retains its pre-trained 
+  weights and learns from your new data incrementally. Set ``reset_weights=True`` 
+  only when you want to train from scratch.
+
+* **Data Access Pattern**: Always access the underlying DataFrame through the 
+  ``.data`` property when working with ``dp.Data`` objects. Direct subscript 
+  access like ``data['column']`` will raise an error.
 
 
 Build Your Own Data Labeler
@@ -362,4 +423,4 @@ need an override.
    user can override this function to assist in saving the processor and its 
    parameters
 #. `load_from_disk` (optional): if a parameter(s) is not JSON serializable, a 
-   user can override this function to assist in loading the processor 
+   user can override this function to assist in loading the processor      
