@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 from HLL import HyperLogLog
 
-from .. import data_readers, dp_logging, rng_utils
+from .. import audit_logging, data_readers, dp_logging, rng_utils
 from ..data_readers.data import Data
 from ..labelers.base_data_labeler import BaseDataLabeler
 from ..labelers.data_labelers import DataLabeler
@@ -996,6 +996,14 @@ class BaseProfiler:
         if file_type is not None:
             self.file_type = file_type
 
+        audit_logging.log_audit_event(
+            actor="system",
+            action="PROFILE_UPDATE",
+            resource=f"profiler:{self.__class__.__name__}",
+            outcome="success",
+            metadata={"sample_size": sample_size, "file_type": file_type},
+        )
+
     def _remove_data_labelers(
         self, replacement_type: BaseDataLabeler = BaseDataLabeler()
     ) -> BaseDataLabeler | None:
@@ -1138,6 +1146,17 @@ class BaseProfiler:
         # Restore all data labelers
         self._restore_data_labelers(data_labelers)
 
+        audit_logging.log_audit_event(
+            actor="system",
+            action="PROFILE_SAVE",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={
+                "save_method": "pickle",
+                "profiler_type": self.__class__.__name__,
+            },
+        )
+
     def _json_save_helper(self, filepath: str | None) -> None:
         """
         Save profiler to disk.
@@ -1153,6 +1172,14 @@ class BaseProfiler:
 
         with open(filepath, "w") as f:
             json.dump(self, f, cls=ProfileEncoder)
+
+        audit_logging.log_audit_event(
+            actor="system",
+            action="PROFILE_SAVE",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={"save_method": "json", "profiler_type": self.__class__.__name__},
+        )
 
     def save(self, filepath: str = None, save_method: str = "pickle") -> None:
         """
@@ -1229,6 +1256,15 @@ class BaseProfiler:
 
         # Restore all data labelers
         profiler._restore_data_labelers()
+
+        audit_logging.log_audit_event(
+            actor="system",
+            action="PROFILE_LOAD",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={"profiler_type": profiler.__class__.__name__},
+        )
+
         return profiler
 
 
@@ -1425,6 +1461,18 @@ class UnstructuredProfiler(BaseProfiler):
             ]
         )
         report["data_stats"] = self._profile.report(remove_disabled_flag)
+
+        audit_logging.log_audit_event(
+            actor="system",
+            action="REPORT_GENERATION",
+            resource=f"profiler:{self.__class__.__name__}",
+            outcome="success",
+            metadata={
+                "output_format": output_format,
+                "total_samples": self.total_samples,
+            },
+        )
+
         return _prepare_report(report, output_format, omit_keys)
 
     @classmethod
@@ -1919,10 +1967,10 @@ class StructuredProfiler(BaseProfiler):
             col_name = other_profile._profile[i].name
             other_profile_schema[col_name].append(i)
 
-        report["global_stats"][
-            "profile_schema"
-        ] = profiler_utils.find_diff_of_dicts_with_diff_keys(
-            self_profile_schema, other_profile_schema
+        report["global_stats"]["profile_schema"] = (
+            profiler_utils.find_diff_of_dicts_with_diff_keys(
+                self_profile_schema, other_profile_schema
+            )
         )
 
         # Only find the diff of columns if the schemas are exactly the same
@@ -2101,9 +2149,21 @@ class StructuredProfiler(BaseProfiler):
                 self.options.null_replication_metrics.is_enabled
                 and i in self._null_replication_metrics
             ):
-                report["data_stats"][i][
-                    "null_replication_metrics"
-                ] = self._null_replication_metrics[i]
+                report["data_stats"][i]["null_replication_metrics"] = (
+                    self._null_replication_metrics[i]
+                )
+
+        audit_logging.log_audit_event(
+            actor="system",
+            action="REPORT_GENERATION",
+            resource=f"profiler:{self.__class__.__name__}",
+            outcome="success",
+            metadata={
+                "output_format": output_format,
+                "column_count": len(self._profile),
+                "row_count": self.total_samples,
+            },
+        )
 
         return _prepare_report(report, output_format, omit_keys)
 
@@ -2610,9 +2670,11 @@ class StructuredProfiler(BaseProfiler):
 
         total_row_sum = np.asarray(
             [
-                get_data_type_profiler(profile).sum
-                if get_data_type(profile) not in [None, "datetime"]
-                else np.nan
+                (
+                    get_data_type_profiler(profile).sum
+                    if get_data_type(profile) not in [None, "datetime"]
+                    else np.nan
+                )
                 for profile in self._profile
             ]
         )
@@ -2704,17 +2766,21 @@ class StructuredProfiler(BaseProfiler):
 
         self_row_sum = np.asarray(
             [
-                get_data_type_profiler(profile).sum
-                if get_data_type(profile)
-                else np.nan
+                (
+                    get_data_type_profiler(profile).sum
+                    if get_data_type(profile)
+                    else np.nan
+                )
                 for profile in self._profile
             ]
         )
         other_row_sum = np.asarray(
             [
-                get_data_type_profiler(profile).sum
-                if get_data_type(profile)
-                else np.nan
+                (
+                    get_data_type_profiler(profile).sum
+                    if get_data_type(profile)
+                    else np.nan
+                )
                 for profile in other._profile
             ]
         )

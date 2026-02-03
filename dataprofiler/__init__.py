@@ -1,6 +1,8 @@
 """Package for dataprofiler."""
+
 from . import settings
 from ._version import get_versions
+from .audit_logging import log_audit_event
 from .data_readers.data import Data
 from .dp_logging import get_logger, set_verbosity
 from .labelers.data_labelers import (
