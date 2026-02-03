@@ -1,4 +1,5 @@
 """Contains abstract classes from which labeler classes will inherit."""
+
 from __future__ import annotations
 
 import json
@@ -816,6 +817,29 @@ class TrainableDataLabeler(BaseDataLabeler):
 
         # fit to model
         if labels is not None:
+            # Provide guidance for transfer learning scenarios
+            if hasattr(self, "label_mapping") and self._model is not None:
+                model_params = self._model.get_parameters()
+                if "default_label" in model_params:
+                    default_label = model_params["default_label"]
+                    # Check if labels is a list and default_label is not in it
+                    if isinstance(labels, list) and default_label not in labels:
+                        raise ValueError(
+                            f"For transfer learning, the default_label "
+                            f"'{default_label}' must be included in the labels list. "
+                            f"Alternatively, use labels=None to preserve the existing "
+                            f"label mapping, which is the recommended approach for "
+                            f"transfer learning when you don't need to change labels."
+                        )
+                    # Check if labels is a dict and default_label is not a key
+                    elif isinstance(labels, dict) and default_label not in labels:
+                        raise ValueError(
+                            f"For transfer learning, the default_label "
+                            f"'{default_label}' must be included in the label mapping. "
+                            f"Alternatively, use labels=None to preserve the existing "
+                            f"label mapping, which is the recommended approach for "
+                            f"transfer learning when you don't need to change labels."
+                        )
             self.set_labels(labels)
         if reset_weights:
             self._model.reset_weights()

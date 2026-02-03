@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 
 import numpy as np
@@ -440,6 +441,97 @@ class TestStructuredDataLabeler(unittest.TestCase):
         profile2 = dp.StructuredProfiler(data, options=profile_options)
 
         profile1.update_profile(data)
+
+    def test_transfer_learning_with_data_objects(self):
+        """Test transfer learning with proper Data object usage."""
+        # Create test CSV data with samples and labels columns
+        test_data = pd.DataFrame(
+            {
+                "samples": ["123 Fake St.", "1/2/2020", "nice."] * 50,
+                "labels": ["ADDRESS", "DATETIME", "UNKNOWN"] * 50,
+            }
+        )
+
+        # Save to temp CSV for Data object loading
+        with tempfile.NamedTemporaryFile(suffix=".csv", delete=False, mode="w") as f:
+            test_data.to_csv(f.name, index=False)
+            temp_path = f.name
+
+        try:
+            # Load using Data object - this is the key pattern being tested
+            data = dp.Data(temp_path)
+
+            # Access the underlying DataFrame via .data property
+            # This is the correct pattern that the documentation now shows
+            data_frame = data.data
+
+            # Verify we can access columns correctly
+            self.assertIn("samples", data_frame.columns)
+            self.assertIn("labels", data_frame.columns)
+
+            # Create trainable labeler
+            labeler = dp.DataLabeler(labeler_type="structured", trainable=True)
+
+            # Test transfer learning with correct parameters:
+            # - labels=None: preserves existing label mapping (critical for transfer learning)
+            # - reset_weights=False: keeps pre-trained weights (enables transfer learning)
+            results = labeler.fit(
+                x=data_frame["samples"],
+                y=data_frame["labels"],
+                validation_split=0.2,
+                epochs=1,
+                labels=None,  # Critical - prevents validation error
+                reset_weights=False,  # Critical - enables transfer learning
+            )
+
+            # Verify results
+            self.assertIsNotNone(results)
+            self.assertEqual(len(results), 1)  # 1 epoch
+            self.assertEqual(len(results[0]), 3)  # history, f1, f1_report
+
+        finally:
+            # Clean up temp file
+            os.unlink(temp_path)
+
+    def test_transfer_learning_memory_optimization(self):
+        """Test transfer learning with memory constraints using smaller batch size."""
+        # Create trainable labeler
+        labeler = dp.DataLabeler(labeler_type="structured", trainable=True)
+
+        # Use smaller batch size and single epoch for memory efficiency
+        results = labeler.fit(
+            x=self.df[0],
+            y=self.df[1],
+            validation_split=0.1,
+            epochs=1,
+            batch_size=16,  # Smaller batch size for memory efficiency
+            labels=None,  # Preserve existing labels
+            reset_weights=False,  # Use transfer learning
+        )
+
+        self.assertIsNotNone(results)
+        self.assertEqual(len(results), 1)  # 1 epoch
+
+    def test_transfer_learning_error_message_for_missing_default_label(self):
+        """Test that helpful error message is shown when default_label is missing."""
+        # Create trainable labeler
+        labeler = dp.DataLabeler(labeler_type="structured", trainable=True)
+
+        # Try to fit with labels that don't include the default_label (UNKNOWN)
+        # This should raise a helpful ValueError
+        with self.assertRaises(ValueError) as context:
+            labeler.fit(
+                x=self.df[0],
+                y=self.df[1],
+                validation_split=0.2,
+                epochs=1,
+                labels=["ADDRESS", "DATETIME", "SSN"],  # Missing UNKNOWN
+            )
+
+        # Verify the error message provides guidance
+        error_message = str(context.exception)
+        self.assertIn("transfer learning", error_message.lower())
+        self.assertIn("labels=None", error_message)
 
 
 if __name__ == "__main__":
