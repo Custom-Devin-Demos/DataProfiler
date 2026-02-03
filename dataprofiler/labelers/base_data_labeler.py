@@ -1,4 +1,5 @@
 """Contains abstract classes from which labeler classes will inherit."""
+
 from __future__ import annotations
 
 import json
@@ -13,7 +14,7 @@ import pkg_resources
 
 from dataprofiler._typing import DataArray
 
-from .. import data_readers
+from .. import audit_logging, data_readers
 from . import data_processing
 from .base_model import BaseModel
 
@@ -321,6 +322,14 @@ class BaseDataLabeler:
 
         # postprocessing:
         results = self._postprocessor.process(data, results, self.label_mapping)
+
+        audit_logging.log_audit_event(
+            actor="system",
+            action="SENSITIVE_DATA_DETECTION",
+            resource=f"labeler:{self.__class__.__name__}",
+            outcome="success",
+            metadata={"batch_size": batch_size, "sample_count": len(data)},
+        )
 
         return results
 
