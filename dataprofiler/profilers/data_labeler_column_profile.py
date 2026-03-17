@@ -1,4 +1,5 @@
 """Contains class for for profiling data labeler col."""
+
 from __future__ import annotations
 
 import operator
@@ -7,6 +8,7 @@ from typing import Dict, cast
 import numpy as np
 from pandas import DataFrame, Series
 
+from ..dp_logging import log_audit_event
 from ..labelers.base_data_labeler import BaseDataLabeler
 from ..labelers.data_labelers import DataLabeler
 from . import profiler_utils
@@ -419,6 +421,24 @@ class DataLabelerColumn(BaseColumnProfiler["DataLabelerColumn"]):
             ignore_value = 0  # PAD index
             predictions["conf"] = np.delete(predictions["conf"], ignore_value, axis=1)
         sum_predictions = np.sum(predictions["conf"], axis=0)
+
+        top_label_idx = int(np.argmax(sum_predictions))
+        possible_labels = self.possible_data_labels
+        top_label = (
+            possible_labels[top_label_idx]
+            if top_label_idx < len(possible_labels)
+            else "UNKNOWN"
+        )
+        log_audit_event(
+            actor="system",
+            action="PII_DETECTION",
+            resource="column:{}".format(self.name),
+            outcome="success",
+            metadata={
+                "top_label": top_label,
+                "sample_count": len(df_series),
+            },
+        )
         self.sum_predictions += sum_predictions
 
         rank_predictions = np.argpartition(
