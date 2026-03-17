@@ -21,6 +21,7 @@ from HLL import HyperLogLog
 
 from .. import data_readers, dp_logging, rng_utils
 from ..data_readers.data import Data
+from ..dp_logging import log_audit_event
 from ..labelers.base_data_labeler import BaseDataLabeler
 from ..labelers.data_labelers import DataLabeler
 from . import profiler_utils
@@ -990,6 +991,14 @@ class BaseProfiler:
 
         self._update_profile_from_chunk(data, sample_size, min_true_samples)
 
+        log_audit_event(
+            actor="system",
+            action="PROFILE_UPDATE",
+            resource=f"profiler:{type(self).__name__}",
+            outcome="success",
+            metadata={"total_samples": self.total_samples},
+        )
+
         # set file properties since data will be processed
         if encoding is not None:
             self.encoding = encoding
@@ -1135,6 +1144,17 @@ class BaseProfiler:
         with open(filepath, "wb") as outfile:
             pickle.dump(data_dict, outfile)
 
+        log_audit_event(
+            actor="system",
+            action="PROFILE_SAVE",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={
+                "save_method": "pickle",
+                "profiler_class": self.__class__.__name__,
+            },
+        )
+
         # Restore all data labelers
         self._restore_data_labelers(data_labelers)
 
@@ -1153,6 +1173,17 @@ class BaseProfiler:
 
         with open(filepath, "w") as f:
             json.dump(self, f, cls=ProfileEncoder)
+
+        log_audit_event(
+            actor="system",
+            action="PROFILE_SAVE",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={
+                "save_method": "json",
+                "profiler_class": self.__class__.__name__,
+            },
+        )
 
     def save(self, filepath: str = None, save_method: str = "pickle") -> None:
         """
@@ -1229,6 +1260,14 @@ class BaseProfiler:
 
         # Restore all data labelers
         profiler._restore_data_labelers()
+
+        log_audit_event(
+            actor="system",
+            action="PROFILE_LOAD",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={"profiler_class": type(profiler).__name__},
+        )
         return profiler
 
 
@@ -3128,15 +3167,37 @@ class Profiler:
         if profiler_type == "graph":
             profile = GraphProfiler(data, options=options)
             profile.update(data)
+            log_audit_event(
+                actor="system",
+                action="PROFILE_CREATE",
+                resource=f"profiler:{profiler_type}",
+                outcome="success",
+            )
             return profile
         elif profiler_type == "structured":
-            return StructuredProfiler(
+            profiler = StructuredProfiler(
                 data, samples_per_update, min_true_samples, options
             )
+            log_audit_event(
+                actor="system",
+                action="PROFILE_CREATE",
+                resource=f"profiler:{profiler_type}",
+                outcome="success",
+                metadata={"total_samples": profiler.total_samples},
+            )
+            return profiler
         elif profiler_type == "unstructured":
-            return UnstructuredProfiler(
+            profiler = UnstructuredProfiler(
                 data, samples_per_update, min_true_samples, options
             )
+            log_audit_event(
+                actor="system",
+                action="PROFILE_CREATE",
+                resource=f"profiler:{profiler_type}",
+                outcome="success",
+                metadata={"total_samples": profiler.total_samples},
+            )
+            return profiler
         else:
             raise ValueError(
                 "Must specify 'profiler_type' to be 'graph', 'structured' or "
