@@ -7,6 +7,7 @@ import pandas as pd
 import pkg_resources
 
 from .. import data_readers
+from ..dp_logging import log_audit_event
 from .base_data_labeler import BaseDataLabeler, TrainableDataLabeler
 from .base_model import BaseModel
 from .data_processing import BaseDataPostprocessor, BaseDataPreprocessor
@@ -126,8 +127,24 @@ class DataLabeler:
                 dirpath = os.path.join(
                     default_labeler_dir, data_labeler._default_model_loc
                 )
-            return TrainableDataLabeler(dirpath, load_options)
-        return data_labeler(dirpath, load_options)
+            labeler_instance = TrainableDataLabeler(dirpath, load_options)
+            log_audit_event(
+                actor="system",
+                action="DATA_LABELER_LOAD",
+                resource=f"labeler:{labeler_type}",
+                outcome="success",
+                metadata={"trainable": True},
+            )
+            return labeler_instance
+        labeler_instance = data_labeler(dirpath, load_options)
+        log_audit_event(
+            actor="system",
+            action="DATA_LABELER_LOAD",
+            resource=f"labeler:{labeler_type}",
+            outcome="success",
+            metadata={"trainable": False},
+        )
+        return labeler_instance
 
     @classmethod
     def load_from_library(cls, name: str, trainable: bool = False) -> BaseDataLabeler:
