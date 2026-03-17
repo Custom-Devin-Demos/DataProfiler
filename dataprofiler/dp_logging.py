@@ -80,6 +80,7 @@ def get_audit_logger():
     try:
         logger = logging.getLogger("DataProfiler.audit")
         logger.setLevel(logging.INFO)
+        logger.propagate = False
 
         stream_handler = logging.StreamHandler(stream=sys.stdout)
         stream_handler.setFormatter(
