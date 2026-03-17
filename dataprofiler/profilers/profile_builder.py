@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 from HLL import HyperLogLog
 
-from .. import data_readers, dp_logging, rng_utils
+from .. import audit_logging, data_readers, dp_logging, rng_utils
 from ..data_readers.data import Data
 from ..labelers.base_data_labeler import BaseDataLabeler
 from ..labelers.data_labelers import DataLabeler
@@ -1229,6 +1229,13 @@ class BaseProfiler:
 
         # Restore all data labelers
         profiler._restore_data_labelers()
+        audit_logging.log_audit_event(
+            actor="system",
+            action="PROFILE_LOAD",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={"load_method": load_method or "auto"},
+        )
         return profiler
 
 
@@ -1685,6 +1692,17 @@ class StructuredProfiler(BaseProfiler):
             )
         if data is not None:
             self.update_profile(data)
+            audit_logging.log_audit_event(
+                actor="system",
+                action="PROFILE_CREATED",
+                resource="profile:structured",
+                outcome="success",
+                metadata={
+                    "total_samples": self.total_samples,
+                    "encoding": self.encoding,
+                    "file_type": self.file_type,
+                },
+            )
 
     def _add_error_checks(  # type: ignore[override]
         self, other: StructuredProfiler
@@ -3070,6 +3088,13 @@ class StructuredProfiler(BaseProfiler):
             self._json_save_helper(filepath)
         else:
             raise ValueError('save_method must be "json" or "pickle".')
+        audit_logging.log_audit_event(
+            actor="system",
+            action="PROFILE_SAVE",
+            resource=f"file:{filepath}",
+            outcome="success",
+            metadata={"save_method": save_method},
+        )
 
 
 class Profiler:

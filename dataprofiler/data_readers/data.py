@@ -3,7 +3,7 @@
 from io import BytesIO
 from typing import Any, Dict, List, Optional, Union
 
-from .. import dp_logging
+from .. import audit_logging, dp_logging
 from .avro_data import AVROData
 from .csv_data import CSVData
 from .data_utils import S3Helper, is_valid_url, url_to_bytes
@@ -82,6 +82,17 @@ class Data:
             if (not data_type or data_type == data_class.data_type) and (
                 data is not None or data_class.is_match(input_file_path, options_copy)
             ):
-                return data_class(input_file_path, data, options_copy)
+                result = data_class(input_file_path, data, options_copy)
+                audit_logging.log_audit_event(
+                    actor="system",
+                    action="DATA_LOAD",
+                    resource=f"data:{data_class.data_type}",
+                    outcome="success",
+                    metadata={
+                        "data_type": data_class.data_type,
+                        "source": "file" if input_file_path else "memory",
+                    },
+                )
+                return result
 
         raise ValueError("No data class types matched the input.")
