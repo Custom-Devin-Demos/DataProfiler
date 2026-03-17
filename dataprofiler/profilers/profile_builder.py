@@ -21,6 +21,7 @@ from HLL import HyperLogLog
 
 from .. import data_readers, dp_logging, rng_utils
 from ..data_readers.data import Data
+from ..dp_logging import log_audit_event
 from ..labelers.base_data_labeler import BaseDataLabeler
 from ..labelers.data_labelers import DataLabeler
 from . import profiler_utils
@@ -1135,6 +1136,17 @@ class BaseProfiler:
         with open(filepath, "wb") as outfile:
             pickle.dump(data_dict, outfile)
 
+        log_audit_event(
+            actor="system",
+            action="PROFILE_SAVE",
+            resource=filepath,
+            outcome="success",
+            metadata={
+                "save_method": "pickle",
+                "profiler_class": self.__class__.__name__,
+            },
+        )
+
         # Restore all data labelers
         self._restore_data_labelers(data_labelers)
 
@@ -1153,6 +1165,17 @@ class BaseProfiler:
 
         with open(filepath, "w") as f:
             json.dump(self, f, cls=ProfileEncoder)
+
+        log_audit_event(
+            actor="system",
+            action="PROFILE_SAVE",
+            resource=filepath,
+            outcome="success",
+            metadata={
+                "save_method": "json",
+                "profiler_class": self.__class__.__name__,
+            },
+        )
 
     def save(self, filepath: str = None, save_method: str = "pickle") -> None:
         """
@@ -1229,6 +1252,17 @@ class BaseProfiler:
 
         # Restore all data labelers
         profiler._restore_data_labelers()
+
+        log_audit_event(
+            actor="system",
+            action="PROFILE_LOAD",
+            resource=filepath,
+            outcome="success",
+            metadata={
+                "profiler_class": profiler.__class__.__name__,
+            },
+        )
+
         return profiler
 
 
@@ -1312,6 +1346,17 @@ class UnstructuredProfiler(BaseProfiler):
 
         # merge profiles
         merged_profile._profile = self._profile + other._profile
+
+        log_audit_event(
+            actor="system",
+            action="PROFILE_MERGE",
+            resource="profiler:unstructured",
+            outcome="success",
+            metadata={
+                "profiler_type": "unstructured",
+                "total_samples": merged_profile.total_samples,
+            },
+        )
 
         return merged_profile
 
@@ -1853,6 +1898,18 @@ class StructuredProfiler(BaseProfiler):
                 self._merge_null_replication_metrics(other)
             )
 
+        log_audit_event(
+            actor="system",
+            action="PROFILE_MERGE",
+            resource="profiler:structured",
+            outcome="success",
+            metadata={
+                "profiler_type": "structured",
+                "total_samples": merged_profile.total_samples,
+                "column_count": len(merged_profile._profile),
+            },
+        )
+
         return merged_profile
 
     def diff(  # type: ignore[override]
@@ -1919,10 +1976,10 @@ class StructuredProfiler(BaseProfiler):
             col_name = other_profile._profile[i].name
             other_profile_schema[col_name].append(i)
 
-        report["global_stats"][
-            "profile_schema"
-        ] = profiler_utils.find_diff_of_dicts_with_diff_keys(
-            self_profile_schema, other_profile_schema
+        report["global_stats"]["profile_schema"] = (
+            profiler_utils.find_diff_of_dicts_with_diff_keys(
+                self_profile_schema, other_profile_schema
+            )
         )
 
         # Only find the diff of columns if the schemas are exactly the same
@@ -2101,9 +2158,9 @@ class StructuredProfiler(BaseProfiler):
                 self.options.null_replication_metrics.is_enabled
                 and i in self._null_replication_metrics
             ):
-                report["data_stats"][i][
-                    "null_replication_metrics"
-                ] = self._null_replication_metrics[i]
+                report["data_stats"][i]["null_replication_metrics"] = (
+                    self._null_replication_metrics[i]
+                )
 
         return _prepare_report(report, output_format, omit_keys)
 
@@ -2610,9 +2667,11 @@ class StructuredProfiler(BaseProfiler):
 
         total_row_sum = np.asarray(
             [
-                get_data_type_profiler(profile).sum
-                if get_data_type(profile) not in [None, "datetime"]
-                else np.nan
+                (
+                    get_data_type_profiler(profile).sum
+                    if get_data_type(profile) not in [None, "datetime"]
+                    else np.nan
+                )
                 for profile in self._profile
             ]
         )
@@ -2704,17 +2763,21 @@ class StructuredProfiler(BaseProfiler):
 
         self_row_sum = np.asarray(
             [
-                get_data_type_profiler(profile).sum
-                if get_data_type(profile)
-                else np.nan
+                (
+                    get_data_type_profiler(profile).sum
+                    if get_data_type(profile)
+                    else np.nan
+                )
                 for profile in self._profile
             ]
         )
         other_row_sum = np.asarray(
             [
-                get_data_type_profiler(profile).sum
-                if get_data_type(profile)
-                else np.nan
+                (
+                    get_data_type_profiler(profile).sum
+                    if get_data_type(profile)
+                    else np.nan
+                )
                 for profile in other._profile
             ]
         )
@@ -3128,15 +3191,45 @@ class Profiler:
         if profiler_type == "graph":
             profile = GraphProfiler(data, options=options)
             profile.update(data)
+            log_audit_event(
+                actor="system",
+                action="PROFILE_CREATE",
+                resource="profiler:graph",
+                outcome="success",
+                metadata={"profiler_type": "graph"},
+            )
             return profile
         elif profiler_type == "structured":
-            return StructuredProfiler(
+            result = StructuredProfiler(
                 data, samples_per_update, min_true_samples, options
             )
+            log_audit_event(
+                actor="system",
+                action="PROFILE_CREATE",
+                resource="profiler:structured",
+                outcome="success",
+                metadata={
+                    "profiler_type": "structured",
+                    "total_samples": result.total_samples,
+                    "column_count": len(result._profile),
+                },
+            )
+            return result
         elif profiler_type == "unstructured":
-            return UnstructuredProfiler(
+            result = UnstructuredProfiler(
                 data, samples_per_update, min_true_samples, options
             )
+            log_audit_event(
+                actor="system",
+                action="PROFILE_CREATE",
+                resource="profiler:unstructured",
+                outcome="success",
+                metadata={
+                    "profiler_type": "unstructured",
+                    "total_samples": result.total_samples,
+                },
+            )
+            return result
         else:
             raise ValueError(
                 "Must specify 'profiler_type' to be 'graph', 'structured' or "
